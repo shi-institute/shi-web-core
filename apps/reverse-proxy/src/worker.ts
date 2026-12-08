@@ -55,6 +55,7 @@ export default {
       const proxyQueue = new ReverseProxyHandlerQueue<{ adminBarHref?: string }>();
       proxyQueue.enqueue(proxies.customElements);
       proxyQueue.enqueue(proxies.upstateScLulc);
+      proxyQueue.enqueue(proxies.lakeConesteeDam);
       proxyQueue.enqueue(proxies.interactiveWeb);
       proxyQueue.enqueue(proxies.furmanEdu);
       proxyQueue.enqueue(proxies.sli);

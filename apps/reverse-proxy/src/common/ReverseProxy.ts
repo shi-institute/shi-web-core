@@ -9,6 +9,14 @@ interface ReverseProxyOptions {
   notFoundPaths?: string[];
   stringReplacements?: Record<string, string>;
   removePath?: boolean;
+  /**
+   * A path prefix on the proxy (e.g. `/my-app`) that is removed from the request path before
+   * it is sent to the origin server.
+   *
+   * Use this to mount the root of an origin server at a sub-path of the proxy.
+   * It must start with a slash and must not end with a slash.
+   */
+  stripPrefix?: string;
   spoofOrigin?: boolean;
   spoofHost?: boolean;
   /**
@@ -50,6 +58,7 @@ export class ReverseProxy {
   private notFoundPaths: string[];
   private stringReplacements: Record<string, string>;
   private removePath: boolean;
+  private stripPrefix: string;
   private spoofOrigin: boolean;
   private spoofHost: boolean;
   private injectViewTransition: boolean;
@@ -61,6 +70,7 @@ export class ReverseProxy {
     notFoundPaths = [],
     stringReplacements = {},
     removePath = false,
+    stripPrefix = '',
     spoofOrigin = true,
     spoofHost = true,
     injectViewTransition = true,
@@ -79,7 +89,12 @@ export class ReverseProxy {
       throw new Error('originServer must not end with a slash');
     }
 
+    if (stripPrefix && (!stripPrefix.startsWith('/') || stripPrefix.endsWith('/'))) {
+      throw new Error('stripPrefix must start with a slash and must not end with a slash');
+    }
+
     this.proxyOriginServer = originServer;
+    this.stripPrefix = stripPrefix;
     this.notFoundPaths = notFoundPaths;
     this.stringReplacements = stringReplacements;
     this.removePath = removePath;
@@ -100,9 +115,15 @@ export class ReverseProxy {
       });
     }
 
+    // remove the proxy path prefix (if configured) before sending the request to the origin server
+    let requestPathname = requestUrl.pathname;
+    if (this.stripPrefix && (requestPathname === this.stripPrefix || requestPathname.startsWith(this.stripPrefix + '/'))) {
+      requestPathname = requestPathname.slice(this.stripPrefix.length) || '/';
+    }
+
     // fetch the resource from the origin server
     const originUrl = new URL(
-      this.proxyOriginServer.origin + (this.removePath ? this.proxyOriginServer.pathname : '') + requestUrl.pathname + requestUrl.search
+      this.proxyOriginServer.origin + (this.removePath ? this.proxyOriginServer.pathname : '') + requestPathname + requestUrl.search
     );
     const requestHeaders = cloneHeaders(request.headers);
     if (this.spoofOrigin) {
@@ -277,7 +298,7 @@ export class ReverseProxy {
    * Converts a URL that points to the WordPress blog into a URL that points to the proxy.
    */
   private toProxyServerUrl(url: string | URL, requestUrl: URL): URL {
-    const parsedUrl = new URL(url, requestUrl.origin);
+    const parsedUrl = new URL(url, this.stripPrefix ? this.proxyOriginServer.origin : requestUrl.origin);
 
     // if the URL doesn't point to the WordPress server, return it unchanged
     if (parsedUrl.origin !== this.proxyOriginServer.origin) {
@@ -286,6 +307,7 @@ export class ReverseProxy {
 
     const proxyUrl = new URL(
       requestUrl.origin +
+        this.stripPrefix +
         (this.removePath ? parsedUrl.pathname.slice(this.proxyOriginServer.pathname.length) : parsedUrl.pathname) +
         parsedUrl.search
     );
@@ -302,7 +324,10 @@ export class ReverseProxy {
       const escaped = (string: string) => (options?.isJsonString ? JSON.stringify(string).slice(1, -1) : string);
 
       // replace all instances of the full origin server server URL with a relative URL
-      text = text.replaceAll(escaped(this.proxyOriginServer.origin + (this.removePath ? this.proxyOriginServer.pathname : '')), '');
+      text = text.replaceAll(
+        escaped(this.proxyOriginServer.origin + (this.removePath ? this.proxyOriginServer.pathname : '')),
+        escaped(this.stripPrefix)
+      );
 
       if (this.removePath) {
         // remove instances of strings that start with the origin server path and are followed by a slash, a question mark, or the end of the string
